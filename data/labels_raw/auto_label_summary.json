@@ -1,0 +1,34 @@
+{
+  "train": {
+    "split": "train",
+    "frames": 151,
+    "boxes": 6032,
+    "subtypes": {
+      "car": 4720,
+      "truck": 417,
+      "bus": 6,
+      "motorcycle": 889
+    }
+  },
+  "val": {
+    "split": "val",
+    "frames": 34,
+    "boxes": 1097,
+    "subtypes": {
+      "car": 689,
+      "truck": 408
+    }
+  },
+  "eval": {
+    "split": "eval",
+    "video_frames": 900,
+    "mot_boxes": 12295,
+    "unique_tracks": 276,
+    "yolo_2fps_boxes": 789,
+    "subtypes": {
+      "car": 11519,
+      "truck": 752,
+      "motorcycle": 24
+    }
+  }
+}
