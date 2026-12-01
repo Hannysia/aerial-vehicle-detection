@@ -1,26 +1,19 @@
-model_type: ultralytics
 model_path: yolo26x.pt
 device: auto
-confidence_threshold: 0.25
-image_size: 640
-batch_size: 8
+confidence_threshold: 0.18
+scales:
+  - 1280
+  - 3840
+rotations:
+  - 0
+  - 90
+  - 270
+nms_iou: 0.45
 coco_vehicle_ids:
   2: car
   3: motorcycle
   5: bus
   7: truck
-sahi:
-  overlap_ratio: 0.2
-  perform_standard_pred: true
-  postprocess_type: GREEDYNMM
-  postprocess_match_metric: IOS
-  postprocess_match_threshold: 0.5
-  postprocess_class_agnostic: true
-  slice_by_max_dim:
-    - min_dim: 3000
-      slice_size: 1280
-    - min_dim: 0
-      slice_size: 640
 eval_tracking:
   video_path: data/videos/test/eval_16354206_30fps_30s.mp4
   iou_threshold: 0.25

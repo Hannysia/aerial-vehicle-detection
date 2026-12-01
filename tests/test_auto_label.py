@@ -1,45 +1,84 @@
 from pathlib import Path
 from types import SimpleNamespace
 import zipfile
+import numpy as np
+import pytest
+import torch
 from avd.labeling.auto_label import (
     Detection,
     SimpleTrackAssociator,
     export_cvat_yolo_zip,
     export_mot_bundle,
-    filter_vehicle_predictions,
     format_mot_line,
-    resolve_slice_size,
+    merge_detections_nms,
+    predict_vehicles_bgr,
+    rotate_image_bgr,
+    unrotate_xyxy,
     write_yolo_labels,
     xyxy_to_yolo_line,
 )
 
 
-def _mock_pred(cat_id: int, xyxy: tuple[float, float, float, float], score: float = 0.8) -> SimpleNamespace:
-    return SimpleNamespace(
-        category=SimpleNamespace(id=cat_id),
-        bbox=SimpleNamespace(to_xyxy=lambda: list(xyxy)),
-        score=SimpleNamespace(value=score),
-    )
+def test_unrotate_xyxy_matches_opencv_rotations() -> None:
+    orig_h, orig_w = 108, 192
+    img = np.zeros((orig_h, orig_w, 3), dtype=np.uint8)
+    img[10:50, 90:106] = 255
+    for angle in (0, 90, 180, 270):
+        rot = rotate_image_bgr(img, angle)
+        ys, xs = np.where(rot[:, :, 0] > 0)
+        box_rot = (float(xs.min()), float(ys.min()), float(xs.max() + 1), float(ys.max() + 1))
+        ux1, uy1, ux2, uy2 = unrotate_xyxy(box_rot, angle, orig_w, orig_h)
+        assert (ux1, uy1, ux2, uy2) == pytest.approx((90.0, 10.0, 106.0, 50.0))
 
 
-def test_resolve_slice_size_adapts_to_resolution() -> None:
-    rules = [{"min_dim": 3000, "slice_size": 1280}, {"min_dim": 0, "slice_size": 640}]
-    assert resolve_slice_size(3840, 2160, rules) == 1280
-    assert resolve_slice_size(1920, 1080, rules) == 640
-    assert resolve_slice_size(1080, 1920, rules) == 640
-
-
-def test_filter_vehicle_predictions_keeps_only_coco_vehicles() -> None:
-    vehicle_ids = {2: "car", 3: "motorcycle", 5: "bus", 7: "truck"}
-    preds = [
-        _mock_pred(0, (10, 10, 30, 50), 0.9),
-        _mock_pred(1, (20, 20, 40, 50), 0.8),
-        _mock_pred(2, (100, 100, 150, 140), 0.85),
-        _mock_pred(7, (200, 200, 280, 260), 0.75),
+def test_merge_detections_nms_suppresses_duplicates() -> None:
+    dets = [
+        Detection(100, 100, 120, 140, 0.9, "car"),
+        Detection(101, 101, 119, 139, 0.4, "car"),
+        Detection(200, 200, 220, 240, 0.7, "truck"),
     ]
-    filtered = filter_vehicle_predictions(preds, vehicle_ids)
-    assert len(filtered) == 2
-    assert [d.subtype for d in filtered] == ["car", "truck"]
+    merged = merge_detections_nms(dets, iou_threshold=0.45)
+    assert len(merged) == 2
+    assert [d.score for d in merged] == [0.9, 0.7]
+
+
+def test_predict_vehicles_bgr_batches_rotations_and_merges() -> None:
+    calls: list[tuple[int, int]] = []
+
+    class FakeBoxes:
+        def __init__(self, xyxy: list[list[float]], conf: list[float], cls_ids: list[int]) -> None:
+            self.xyxy = torch.tensor(xyxy, dtype=torch.float32)
+            self.conf = torch.tensor(conf, dtype=torch.float32)
+            self.cls = torch.tensor(cls_ids, dtype=torch.float32)
+
+        def __len__(self) -> int:
+            return len(self.conf)
+
+    class FakeModel:
+        def predict(self, imgs, imgsz, **kwargs):
+            calls.append((len(imgs), imgsz))
+            out = []
+            for idx in range(len(imgs)):
+                if len(imgs) == 1 and imgsz == 1280:
+                    out.append(SimpleNamespace(boxes=FakeBoxes([[10, 20, 50, 60]], [0.9], [2])))
+                elif len(imgs) == 2 and idx == 0 and imgsz == 1280:
+                    out.append(SimpleNamespace(boxes=FakeBoxes([[40, 10, 80, 50]], [0.5], [2])))
+                else:
+                    out.append(SimpleNamespace(boxes=FakeBoxes([], [], [])))
+            return out
+
+    cfg = {
+        "device": "cpu",
+        "confidence_threshold": 0.18,
+        "scales": [1280, 3840],
+        "rotations": [0, 90, 270],
+        "nms_iou": 0.45,
+        "coco_vehicle_ids": {2: "car", 7: "truck"},
+    }
+    dets = predict_vehicles_bgr(FakeModel(), np.zeros((100, 200, 3), dtype=np.uint8), cfg)
+    assert calls == [(1, 1280), (2, 1280), (1, 3840), (2, 3840)]
+    assert len(dets) == 1
+    assert (dets[0].x1, dets[0].y1, dets[0].x2, dets[0].y2) == pytest.approx((10.0, 20.0, 50.0, 60.0))
 
 
 def test_xyxy_to_yolo_line_normalizes_and_clamps() -> None:

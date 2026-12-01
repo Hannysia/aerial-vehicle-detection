@@ -33,37 +33,34 @@ def resolve_device(device: str) -> str:
     return "cuda:0" if torch.cuda.is_available() else "cpu"
 
 
-def resolve_slice_size(width: int, height: int, slice_rules: list[dict[str, int]]) -> int:
-    max_dim = max(width, height)
-    for rule in sorted(slice_rules, key=lambda r: int(r["min_dim"]), reverse=True):
-        if max_dim >= int(rule["min_dim"]):
-            return int(rule["slice_size"])
-    return 640
+def rotate_image_bgr(image_bgr: np.ndarray, angle: int) -> np.ndarray:
+    if angle == 0:
+        return image_bgr
+    if angle == 90:
+        return cv2.rotate(image_bgr, cv2.ROTATE_90_CLOCKWISE)
+    if angle == 180:
+        return cv2.rotate(image_bgr, cv2.ROTATE_180)
+    if angle == 270:
+        return cv2.rotate(image_bgr, cv2.ROTATE_90_COUNTERCLOCKWISE)
+    raise ValueError(f"Unsupported rotation angle: {angle}")
 
 
-def filter_vehicle_predictions(
-    object_predictions: Iterable[Any],
-    coco_vehicle_ids: dict[int, str],
-) -> list[Detection]:
-    detections: list[Detection] = []
-    for pred in object_predictions:
-        cat_id = int(pred.category.id)
-        if cat_id not in coco_vehicle_ids:
-            continue
-        x1, y1, x2, y2 = (float(v) for v in pred.bbox.to_xyxy())
-        if x2 <= x1 or y2 <= y1:
-            continue
-        detections.append(
-            Detection(
-                x1=x1,
-                y1=y1,
-                x2=x2,
-                y2=y2,
-                score=float(pred.score.value),
-                subtype=coco_vehicle_ids[cat_id],
-            )
-        )
-    return detections
+def unrotate_xyxy(
+    box_xyxy: tuple[float, float, float, float],
+    angle: int,
+    orig_w: int,
+    orig_h: int,
+) -> tuple[float, float, float, float]:
+    x1, y1, x2, y2 = box_xyxy
+    if angle == 0:
+        return (x1, y1, x2, y2)
+    if angle == 90:
+        return (y1, orig_h - x2, y2, orig_h - x1)
+    if angle == 180:
+        return (orig_w - x2, orig_h - y2, orig_w - x1, orig_h - y1)
+    if angle == 270:
+        return (orig_w - y2, x1, orig_w - y1, x2)
+    raise ValueError(f"Unsupported rotation angle: {angle}")
 
 
 def xyxy_to_yolo_line(
@@ -259,48 +256,82 @@ def export_mot_bundle(
         zf.writestr("gt/labels.txt", labels_text)
 
 
+def merge_detections_nms(
+    detections: list[Detection],
+    iou_threshold: float = 0.45,
+) -> list[Detection]:
+    ordered = sorted(detections, key=lambda d: d.score, reverse=True)
+    kept: list[Detection] = []
+    for det in ordered:
+        det_box = (det.x1, det.y1, det.x2, det.y2)
+        if any(compute_iou(det_box, (k.x1, k.y1, k.x2, k.y2)) >= iou_threshold for k in kept):
+            continue
+        kept.append(det)
+    return kept
+
+
 def load_teacher_model(cfg: dict[str, Any]) -> Any:
-    from sahi import AutoDetectionModel
+    from ultralytics import YOLO
 
-    return AutoDetectionModel.from_pretrained(
-        model_type=cfg["model_type"],
-        model_path=cfg["model_path"],
-        confidence_threshold=float(cfg["confidence_threshold"]),
-        image_size=int(cfg["image_size"]),
-        device=resolve_device(str(cfg["device"])),
-    )
+    return YOLO(cfg["model_path"])
 
 
-def predict_vehicles_rgb(
+def predict_vehicles_bgr(
     model: Any,
-    image_rgb: np.ndarray,
-    width: int,
-    height: int,
+    image_bgr: np.ndarray,
     cfg: dict[str, Any],
 ) -> list[Detection]:
-    from sahi.predict import get_sliced_prediction
-
-    sahi_cfg = cfg["sahi"]
-    slice_size = resolve_slice_size(width, height, sahi_cfg["slice_by_max_dim"])
-    overlap = float(sahi_cfg["overlap_ratio"])
-    result = get_sliced_prediction(
-        image=image_rgb,
-        detection_model=model,
-        slice_height=slice_size,
-        slice_width=slice_size,
-        overlap_height_ratio=overlap,
-        overlap_width_ratio=overlap,
-        perform_standard_pred=bool(sahi_cfg["perform_standard_pred"]),
-        postprocess_type=str(sahi_cfg["postprocess_type"]),
-        postprocess_match_metric=str(sahi_cfg["postprocess_match_metric"]),
-        postprocess_match_threshold=float(sahi_cfg["postprocess_match_threshold"]),
-        postprocess_class_agnostic=bool(sahi_cfg["postprocess_class_agnostic"]),
-        batch_size=int(cfg.get("batch_size", 1)),
-        verbose=0,
-    )
+    h, w = image_bgr.shape[:2]
+    device = resolve_device(str(cfg.get("device", "auto")))
+    use_half = device.startswith("cuda")
+    conf = float(cfg["confidence_threshold"])
+    scales = [int(s) for s in cfg["scales"]]
+    rotations = [int(a) for a in cfg.get("rotations", [0])]
     vehicle_ids = {int(k): str(v) for k, v in cfg["coco_vehicle_ids"].items()}
-    return filter_vehicle_predictions(result.object_prediction_list, vehicle_ids)
+    class_list = sorted(vehicle_ids.keys())
 
+    shape_groups: dict[tuple[int, int], list[tuple[int, np.ndarray]]] = {}
+    for angle in rotations:
+        rot_img = rotate_image_bgr(image_bgr, angle)
+        shape_groups.setdefault(rot_img.shape[:2], []).append((angle, rot_img))
+
+    all_dets: list[Detection] = []
+    for sz in scales:
+        for group in shape_groups.values():
+            imgs = [img for _, img in group]
+            results = model.predict(
+                imgs,
+                imgsz=sz,
+                conf=conf,
+                classes=class_list,
+                device=device,
+                half=use_half,
+                verbose=False,
+            )
+            for (angle, _), res in zip(group, results):
+                boxes = res.boxes
+                if boxes is None or len(boxes) == 0:
+                    continue
+                for (x1, y1, x2, y2), sc, cid in zip(
+                    boxes.xyxy.cpu().tolist(),
+                    boxes.conf.cpu().tolist(),
+                    boxes.cls.int().cpu().tolist(),
+                ):
+                    if cid not in vehicle_ids:
+                        continue
+                    ux1, uy1, ux2, uy2 = unrotate_xyxy((x1, y1, x2, y2), angle, w, h)
+                    if ux2 > ux1 and uy2 > uy1:
+                        all_dets.append(
+                            Detection(
+                                x1=ux1,
+                                y1=uy1,
+                                x2=ux2,
+                                y2=uy2,
+                                score=float(sc),
+                                subtype=vehicle_ids[cid],
+                            )
+                        )
+    return merge_detections_nms(all_dets, iou_threshold=float(cfg.get("nms_iou", 0.45)))
 
 def _read_json(path: Path) -> Any:
     with path.open("r", encoding="utf-8") as f:
@@ -340,9 +371,8 @@ def auto_label_image_split(
         bgr = cv2.imread(str(img_path))
         if bgr is None:
             raise FileNotFoundError(f"Image not found or unreadable: {img_path}")
-        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-        h, w = rgb.shape[:2]
-        dets = predict_vehicles_rgb(model, rgb, w, h, cfg)
+        h, w = bgr.shape[:2]
+        dets = predict_vehicles_bgr(model, bgr, cfg)
         write_yolo_labels(labels_dir / f"{img_path.stem}.txt", dets, w, h)
         image_names.append(img_path.name)
         total_boxes += len(dets)
@@ -398,9 +428,8 @@ def auto_label_eval_video(
             ok, bgr = cap.read()
             if not ok:
                 break
-            rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-            h, w = rgb.shape[:2]
-            dets = predict_vehicles_rgb(model, rgb, w, h, cfg)
+            h, w = bgr.shape[:2]
+            dets = predict_vehicles_bgr(model, bgr, cfg)
             tracked = tracker.update(dets)
             _count_subtypes(dets, subtype_counts)
             total_mot_boxes += len(tracked)

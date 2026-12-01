@@ -10,7 +10,6 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "ultralytics>=8.4.0",
-    "sahi",
     "opencv-python",
     "pyyaml",
     "numpy",
