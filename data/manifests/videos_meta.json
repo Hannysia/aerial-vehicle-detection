@@ -1,0 +1,80 @@
+[
+  {
+    "clip_id": "train_a",
+    "role": "train",
+    "path": "data/videos/train/8968356-hd_1920_1080_30fps.mp4",
+    "width": 1920,
+    "height": 1080,
+    "native_fps": 29.97002997002997,
+    "total_frames": 576,
+    "duration_sec": 19.2192,
+    "start_sec": 0.0,
+    "end_sec": null,
+    "extracted_frames": 39
+  },
+  {
+    "clip_id": "train_b",
+    "role": "train",
+    "path": "data/videos/train/5382494-uhd_3840_2160_24fps.mp4",
+    "width": 3840,
+    "height": 2160,
+    "native_fps": 24.0,
+    "total_frames": 750,
+    "duration_sec": 31.25,
+    "start_sec": 0.0,
+    "end_sec": null,
+    "extracted_frames": 63
+  },
+  {
+    "clip_id": "train_c",
+    "role": "val",
+    "path": "data/videos/val/8457857-uhd_3840_2160_24fps.mp4",
+    "width": 3840,
+    "height": 2160,
+    "native_fps": 23.976023976023978,
+    "total_frames": 405,
+    "duration_sec": 16.891875,
+    "start_sec": 0.0,
+    "end_sec": null,
+    "extracted_frames": 34
+  },
+  {
+    "clip_id": "train_d",
+    "role": "train",
+    "path": "data/videos/train/3405804-uhd_3840_2160_30fps.mp4",
+    "width": 3840,
+    "height": 2160,
+    "native_fps": 29.97002997002997,
+    "total_frames": 734,
+    "duration_sec": 24.491133333333334,
+    "start_sec": 0.0,
+    "end_sec": null,
+    "extracted_frames": 49
+  },
+  {
+    "clip_id": "eval_near",
+    "role": "eval",
+    "path": "data/videos/test/13722965_2160_3840_30fps.mp4",
+    "width": 2160,
+    "height": 3840,
+    "native_fps": 30.0,
+    "total_frames": 918,
+    "duration_sec": 30.6,
+    "start_sec": 0.0,
+    "end_sec": null,
+    "extracted_frames": 62
+  },
+  {
+    "clip_id": "eval_far",
+    "role": "eval",
+    "path": "data/videos/test/16354206_1080_1920_60fps.mp4",
+    "width": 1080,
+    "height": 1920,
+    "native_fps": 59.94005994005994,
+    "total_frames": 4356,
+    "duration_sec": 72.6726,
+    "start_sec": 0.0,
+    "end_sec": 30.0,
+    "extracted_frames": 60
+  }
+]

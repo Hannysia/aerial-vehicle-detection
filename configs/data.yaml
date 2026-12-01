@@ -1,0 +1,40 @@
+frames_dir: data/frames
+manifests_dir: data/manifests
+jpeg_quality: 95
+videos:
+  - id: train_a
+    role: train
+    path: data/videos/train/8968356-hd_1920_1080_30fps.mp4
+    target_fps: 2.0
+    start_sec: 0.0
+    end_sec: null
+  - id: train_b
+    role: train
+    path: data/videos/train/5382494-uhd_3840_2160_24fps.mp4
+    target_fps: 2.0
+    start_sec: 0.0
+    end_sec: null
+  - id: train_c
+    role: val
+    path: data/videos/val/8457857-uhd_3840_2160_24fps.mp4
+    target_fps: 2.0
+    start_sec: 0.0
+    end_sec: null
+  - id: train_d
+    role: train
+    path: data/videos/train/3405804-uhd_3840_2160_30fps.mp4
+    target_fps: 2.0
+    start_sec: 0.0
+    end_sec: null
+  - id: eval_near
+    role: eval
+    path: data/videos/test/13722965_2160_3840_30fps.mp4
+    target_fps: 2.0
+    start_sec: 0.0
+    end_sec: null
+  - id: eval_far
+    role: eval
+    path: data/videos/test/16354206_1080_1920_60fps.mp4
+    target_fps: 2.0
+    start_sec: 0.0
+    end_sec: 30.0
