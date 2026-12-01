@@ -1,6 +1,12 @@
+from pathlib import Path
+import cv2
+import numpy as np
 import pytest
-from avd.data.extract_frames import assert_no_eval_leakage, select_frame_indices
-
+from avd.data.extract_frames import (
+    assert_no_eval_leakage,
+    select_frame_indices,
+    trim_and_downsample_video,
+)
 
 def _make_records(clip_id: str, role: str, timestamps: list[float]) -> list[dict]:
     return [
@@ -55,3 +61,26 @@ def test_assert_no_eval_leakage_catches_wrong_role() -> None:
     eval_recs = _make_records("eval_near", "eval", [0.0])
     with pytest.raises(AssertionError):
         assert_no_eval_leakage(train_recs, bad_val, eval_recs)
+
+
+
+
+def test_trim_and_downsample_video_produces_expected_fps_and_frames(tmp_path: Path) -> None:
+    src = tmp_path / "src.mp4"
+    dst = tmp_path / "dst.mp4"
+    writer = cv2.VideoWriter(str(src), cv2.VideoWriter_fourcc(*"mp4v"), 60.0, (64, 64))
+    assert writer.isOpened()
+    try:
+        frame = np.zeros((64, 64, 3), dtype=np.uint8)
+        for _ in range(60):
+            writer.write(frame)
+    finally:
+        writer.release()
+
+    meta = trim_and_downsample_video(src, dst, target_fps=30.0, start_sec=0.0, end_sec=0.5)
+    assert dst.is_file()
+    assert meta.extracted_frames == 15
+    assert meta.total_frames == 15
+    assert meta.width == 64
+    assert meta.height == 64
+    assert meta.native_fps == pytest.approx(30.0, abs=0.1)

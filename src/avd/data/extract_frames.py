@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
@@ -104,14 +105,13 @@ def assert_no_eval_leakage(
         raise AssertionError("Image path overlap across splits")
 
 
-def _extract_selected_frames(
+def _iter_selected_frames(
     video_path: Path,
-    frame_to_output: dict[int, Path],
-    jpeg_quality: int,
-) -> None:
-    if not frame_to_output:
+    target_indices: set[int],
+) -> Iterator[tuple[int, Any]]:
+    if not target_indices:
         return
-    max_idx = max(frame_to_output)
+    max_idx = max(target_indices)
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
         raise OSError(f"Cannot open video: {video_path}")
@@ -120,16 +120,66 @@ def _extract_selected_frames(
         while current_idx <= max_idx:
             if not cap.grab():
                 break
-            out_path = frame_to_output.get(current_idx)
-            if out_path is not None:
+            if current_idx in target_indices:
                 ok, frame = cap.retrieve()
                 if not ok:
                     raise OSError(f"Failed to retrieve frame {current_idx} from {video_path}")
-                out_path.parent.mkdir(parents=True, exist_ok=True)
-                cv2.imwrite(str(out_path), frame, [cv2.IMWRITE_JPEG_QUALITY, jpeg_quality])
+                yield current_idx, frame
             current_idx += 1
     finally:
         cap.release()
+
+
+def _extract_selected_frames(
+    video_path: Path,
+    frame_to_output: dict[int, Path],
+    jpeg_quality: int,
+) -> None:
+    for current_idx, frame in _iter_selected_frames(video_path, set(frame_to_output)):
+        out_path = frame_to_output[current_idx]
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(out_path), frame, [cv2.IMWRITE_JPEG_QUALITY, jpeg_quality])
+
+
+def trim_and_downsample_video(
+    input_path: str | Path,
+    output_path: str | Path,
+    target_fps: float = 30.0,
+    start_sec: float = 0.0,
+    end_sec: float | None = 30.0,
+    codec: str = "mp4v",
+) -> VideoMeta:
+    in_path = Path(input_path)
+    out_path = Path(output_path)
+    meta = probe_video(in_path, clip_id=out_path.stem, role="eval", start_sec=start_sec, end_sec=end_sec)
+    indices = select_frame_indices(
+        total_frames=meta.total_frames,
+        native_fps=meta.native_fps,
+        target_fps=target_fps,
+        start_sec=start_sec,
+        end_sec=end_sec,
+    )
+    if not indices:
+        raise ValueError(f"No frames selected for {in_path} in [{start_sec}, {end_sec}]")
+    effective_fps = min(target_fps, meta.native_fps)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    writer = cv2.VideoWriter(
+        str(out_path),
+        cv2.VideoWriter_fourcc(*codec),
+        effective_fps,
+        (meta.width, meta.height),
+    )
+    if not writer.isOpened():
+        raise OSError(f"Cannot open video writer: {out_path}")
+    written = 0
+    try:
+        for _, frame in _iter_selected_frames(in_path, set(indices)):
+            writer.write(frame)
+            written += 1
+    finally:
+        writer.release()
+    out_meta = probe_video(out_path, clip_id=out_path.stem, role="eval")
+    return VideoMeta(**{**asdict(out_meta), "extracted_frames": written})
 
 
 def _build_clip_candidates(
