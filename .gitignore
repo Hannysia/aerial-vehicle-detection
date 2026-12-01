@@ -1,0 +1,11 @@
+GEMINI.md
+.env
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+data/videos/
+data/frames/
+outputs/runs/
+.DS_Store
