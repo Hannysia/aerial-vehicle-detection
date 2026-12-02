@@ -16,7 +16,7 @@ calibration_out: outputs/reports/val_calibration.json
 
 imgsz: 1280
 epochs: 120
-patience: 30
+patience: 0
 batch: 8
 nbs: 16
 save_period: 20
@@ -55,6 +55,10 @@ calibration:
   nms_iou: 0.45
   max_det: 300
   thresholds:
+    - 0.05
+    - 0.08
+    - 0.10
+    - 0.12
     - 0.15
     - 0.20
     - 0.25
