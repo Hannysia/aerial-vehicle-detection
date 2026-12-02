@@ -1,0 +1,68 @@
+model_cfg: configs/model_tiny.yaml
+pretrained_weights: yolo26n.pt
+max_params: 500000
+
+train_manifest: data/manifests/train.json
+val_manifest: data/manifests/val.json
+labels_clean_dir: data/labels_clean
+dataset_dir: outputs/runs/yolo_dataset
+
+project_dir: outputs/runs/train
+run_name: tiny_p2_p4_1280
+exist_ok: true
+weights_out: weights/best.pt
+reports_dir: outputs/reports/training
+calibration_out: outputs/reports/val_calibration.json
+
+imgsz: 1280
+epochs: 120
+patience: 30
+batch: 8
+nbs: 16
+save_period: 20
+workers: 4
+device: auto
+seed: 42
+deterministic: true
+single_cls: true
+cache: false
+amp: true
+plots: true
+
+optimizer: AdamW
+lr0: 0.002
+lrf: 0.01
+weight_decay: 0.0005
+cos_lr: true
+warmup_epochs: 5.0
+
+hsv_h: 0.015
+hsv_s: 0.5
+hsv_v: 0.35
+degrees: 15.0
+translate: 0.1
+scale: 0.4
+shear: 0.0
+perspective: 0.0
+flipud: 0.5
+fliplr: 0.5
+mosaic: 0.8
+mixup: 0.0
+close_mosaic: 15
+
+calibration:
+  iou_match: 0.50
+  nms_iou: 0.45
+  max_det: 300
+  thresholds:
+    - 0.15
+    - 0.20
+    - 0.25
+    - 0.30
+    - 0.35
+    - 0.40
+    - 0.45
+    - 0.50
+    - 0.55
+    - 0.60
+    - 0.65
