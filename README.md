@@ -10,11 +10,7 @@ Single-class (`vehicle`) onboard detector under `500,000` parameters (`418,155` 
 
 </div>
 
-<<<<<<< Updated upstream
-- **Split-view 30s demo:** full `1080x1920` scene on the left (`Cyan <200m`, `Magenta >=200m`) paired with a `1.8x` far-corridor zoom on the right showing distance and confidence tags.
-=======
 - **[Split-view 30s demo](outputs/eval_video/eval_detections.mp4):** full `1080x1920` scene on the left (`Cyan <200m`, `Magenta >=200m`) paired with a `1.8x` far-corridor zoom on the right showing distance and confidence tags.
->>>>>>> Stashed changes
 
 ## Results
 
@@ -30,7 +26,7 @@ Single-class (`vehicle`) onboard detector under `500,000` parameters (`418,155` 
 
 ## Model, Training & Calibration
 
-- **Tiny `P2-P4` architecture ([configs/model_tiny.yaml](configs/model_tiny.yaml)):** `418,155` params, single-head `Detect` (`end2end: False` with `NMS(0.45)`, removing the second one-to-one branch + `reg_max = 1`). Removed `P5` (`stride 32`), narrowed `P4` to `80` channels, and shifted the feature pyramid to `P2/P3/P4` (`strides [4, 8, 16]`) at `imgsz = 1280` to preserve distant tiny targets.
+- **Tiny `P2-P4` architecture:** `418,155` params, single-head `Detect` (`end2end: False` with `NMS(0.45)`, removing the second one-to-one branch + `reg_max = 1`). Removed `P5` (`stride 32`), narrowed `P4` to `80` channels, and shifted the feature pyramid to `P2/P3/P4` (`strides [4, 8, 16]`) at `imgsz = 1280` to preserve distant tiny targets.
 - **Training ([04_train_colab.ipynb](notebooks/04_train_colab.ipynb)):** Partial backbone transfer from COCO `yolo26n.pt`, `120` epochs (`patience = 0`, `batch = 8`, `nbs = 16`, `AdamW` `lr0 = 0.002`, `cos_lr = true`, `mosaic = 0.8` closed at epoch `105`, `degrees = 15.0`, `flipud = 0.5`). Best `val` checkpoint at **epoch 62**: `P = 0.6963`, `R = 0.5207`, `mAP50 = 0.5368`, `mAP50-95 = 0.2615`.
 - **Threshold calibration (`val` only):** Swept `conf` over `[0.05..0.65]` (`nms_iou = 0.45`, `iou_match = 0.50`) on [train_c](https://www.pexels.com/video/8457857/) (`34` frames, `847` GT boxes). Peak `F1 = 0.6134` at **`conf = 0.20`** (`Precision = 0.6967`, `Recall = 0.5478`, `464 TP / 202 FP / 383 FN`).
 
@@ -50,7 +46,7 @@ Single-class (`vehicle`) onboard detector under `500,000` parameters (`418,155` 
 
 **Auto-labeling strategy (`scripts/02_auto_label.py`, `configs/labeling.yaml`):** Pre-labels (`data/labels_raw/`) were generated using COCO `yolo26x.pt` (`{car, motorcycle, bus, truck} -> vehicle`), `conf = 0.18` with full-frame multi-scale (`[1280, 3840]`) and rotation TTA (`[0°, 90°, 270°]`) merged via `NMS(0.45)`. Rotations recovered vertical vehicles missed at `0°`.
 
-**Manual QA & minimum target size policy:** All `245` frames (`60` `eval` keyframes for QA) were verified in CVAT. Downscaling `1080p` (`÷1.5`) and `4K` (`÷3.0`) inputs to `1280` compresses objects smaller than `6x10 px` (`1080p`) and `12x20 px` (`4K`) below `4x6.7 px` — under `1` feature cell on `P2` (`stride 4`), so specks beyond `~356 m` were skipped during QA.
+**Manual QA & minimum target size policy:** All `245` frames (`60` `eval` keyframes) were verified in CVAT. Because source clips (`1080p` and `4K`) are resized to `1280 px` and the finest feature map `P2` has a `4 px` stride, objects smaller than `6x10 px` on `1080p` frames (or `12x20 px` on `4K` frames) shrink below `1` feature cell (`< 4 px`) and were skipped during QA.
 
 | Clip | Split | Res | Frames | Raw | Clean | Unchanged | Fixed | Removed | Added |
 | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -61,15 +57,15 @@ Single-class (`vehicle`) onboard detector under `500,000` parameters (`418,155` 
 | [eval](https://www.pexels.com/video/aerial-view-of-highway-on-sunny-day-38510169/) | `eval` | `1080x1920` | `60` | `789` | `497` | `485` | `11` | `293` | `1` |
 | **Total** | | | **245** | **7,918** | **6,626** | **4,645** | **676** | **2,597** | **1,305** |
 
-Greedy 1-to-1 `IoU` matching (`Unchanged >= 0.98`, `Fixed 0.30..0.98`); `Removed` combines false positives and sub-threshold (`> 356 m`) specks.
+Greedy 1-to-1 `IoU` matching (`Unchanged >= 0.98`, `Fixed 0.30..0.98`); `Removed` combines false positives and sub-threshold specks (`< 6x10 px` on `1080p`, `< 12x20 px` on `4K`).
 
 ## Evaluation Protocol & Error Analysis
 
-- **Protocol:** `60` keyframes linked into `30` GT tracks via full optical flow ([eval_tracks.json](data/labels_clean/eval_tracks.json)); Mean TTFD averages `(t_first_TP - t_first_GT)` per track. Greedy 1-to-1 matching uses `IoU >= 0.50` at `conf = 0.20` (`mAP@0.5` down to `conf = 0.01`).
+- **Protocol:** `60` keyframes linked into `30` GT tracks via full optical flow; Mean TTFD averages `(t_first_TP - t_first_GT)` per track. Greedy 1-to-1 matching uses `IoU >= 0.50` at `conf = 0.20` (`mAP@0.5` down to `conf = 0.01`).
 - **Observed failure modes:**
-  1. Roadside white shed/roof FPs due to overhead `val` (`train_c`) vs oblique-highway `eval` domain shift (`FA/min = 1160.0`).
-  2. Duplicate/split boxes on close bottom-edge trucks (`0-50m` Precision `25.43%`).
-  3. Sparse `250-400m` GT (`1` GT box vs `49` horizon/speck FPs).
+  1. **Roadside roof false positives (`FA/min = 1160.0`):** `val` (`train_c`) is a top-down parking lot, whereas `eval` is an angled highway shot with many white roadside roofs/sheds that mimic rectangular vehicles for a single-class `418k` model.
+  2. **Close-range clutter & split boxes (`0-50m`, `Precision = 25.43%`):** removing `P5` causes occasional duplicate boxes on large trucks near the bottom edge, while wide roadside roofs also map into `< 50m` under pixel-width distance estimation.
+  3. **Limit past `250m`:** `eval` contains only `1` labeled vehicle beyond `250m` (vs `49` tiny horizon FPs in `250-400m`), so `200-400m` recall (`65.00%`) reflects detections mainly within `200-250m` (`66.10%` DR, `9/10` tracks).
 - **Next improvements:** Hard-negative mining on roadside structures, temporal persistence gating (`N-of-M` frames across video) to suppress isolated static FPs without lowering recall, and tiled/`1920px` inference or high-altitude training clips targeting `250-400m`.
 
 ## Reproduce & Verify
@@ -88,4 +84,4 @@ python scripts/05_evaluate.py
 python scripts/05b_render_demo_video.py
 ```
 
-Key artifacts: [weights/best.pt](weights/best.pt), [outputs/reports/val_calibration.json](outputs/reports/val_calibration.json), [outputs/reports/eval_metrics.json](outputs/reports/eval_metrics.json), [outputs/eval_video/eval_detections.mp4](outputs/eval_video/eval_detections.mp4).
+Key artifacts: [weights/best.pt](weights/best.pt).
