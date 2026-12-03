@@ -20,7 +20,7 @@ Single-class (`vehicle`) onboard detector under `500,000` parameters (`418,155` 
 | `200-400m` | 60 | 113 | 39 | 74 | 21 | **65.00%** | 34.51% | 0.4509 | 148.0 | **0.000s** (`9/11`) | 0.4876 |
 | **Overall** | **497** | **1,006** | **426** | **580** | **71** | **85.71%** | **42.35%** | **0.5669** | **1160.0** | **0.2955s** (`22/30`) | **0.6551** |
 
-- **50m breakdown ([eval_metrics.json](outputs/reports/eval_metrics.json)):** `50-100m` reaches `97.08%` Detection Rate (`P = 36.64%`, `mAP@0.5 = 0.8440`, `11/11` tracks), `150-200m` reaches `82.86%` Precision (`DR = 80.56%`, `mAP@0.5 = 0.8087`), `200-250m` keeps `66.10%` Detection Rate (`P = 60.94%`, `mAP@0.5 = 0.6596`, `9/10` tracks), while `0-50m` has `25.43%` Precision (`173 FP`) from roadside clutter and close vehicle box splits.
+- **50m breakdown:** `50-100m` reaches `97.08%` Detection Rate (`P = 36.64%`, `mAP@0.5 = 0.8440`, `11/11` tracks), `150-200m` reaches `82.86%` Precision (`DR = 80.56%`, `mAP@0.5 = 0.8087`), `200-250m` keeps `66.10%` Detection Rate (`P = 60.94%`, `mAP@0.5 = 0.6596`, `9/10` tracks), while `0-50m` has `25.43%` Precision (`173 FP`) from roadside clutter and close vehicle box splits.
 
 ![Distance Profile](outputs/reports/eval_distance_profile.png)
 
@@ -44,7 +44,7 @@ Single-class (`vehicle`) onboard detector under `500,000` parameters (`418,155` 
 
 ## Labels
 
-**Auto-labeling strategy (`scripts/02_auto_label.py`, `configs/labeling.yaml`):** Pre-labels (`data/labels_raw/`) were generated using COCO `yolo26x.pt` (`{car, motorcycle, bus, truck} -> vehicle`), `conf = 0.18` with full-frame multi-scale (`[1280, 3840]`) and rotation TTA (`[0°, 90°, 270°]`) merged via `NMS(0.45)`. Rotations recovered vertical vehicles missed at `0°`.
+**Auto-labeling strategy:** Pre-labels were generated using COCO `yolo26x.pt` (`{car, motorcycle, bus, truck} -> vehicle`), `conf = 0.18` with full-frame multi-scale and rotation TTA (`[0°, 90°, 270°]`) merged via `NMS(0.45)`. Rotations recovered vertical vehicles missed at `0°`.
 
 **Manual QA & minimum target size policy:** All `245` frames (`60` `eval` keyframes) were verified in CVAT. Because source clips (`1080p` and `4K`) are resized to `1280 px` and the finest feature map `P2` has a `4 px` stride, objects smaller than `6x10 px` on `1080p` frames (or `12x20 px` on `4K` frames) shrink below `1` feature cell (`< 4 px`) and were skipped during QA.
 
@@ -66,11 +66,11 @@ Greedy 1-to-1 `IoU` matching (`Unchanged >= 0.98`, `Fixed 0.30..0.98`); `Removed
   1. **Roadside roof false positives (`FA/min = 1160.0`):** `val` (`train_c`) is a top-down parking lot, whereas `eval` is an angled highway shot with many white roadside roofs/sheds that mimic rectangular vehicles for a single-class `418k` model.
   2. **Close-range clutter & split boxes (`0-50m`, `Precision = 25.43%`):** removing `P5` causes occasional duplicate boxes on large trucks near the bottom edge, while wide roadside roofs also map into `< 50m` under pixel-width distance estimation.
   3. **Limit past `250m`:** `eval` contains only `1` labeled vehicle beyond `250m` (vs `49` tiny horizon FPs in `250-400m`), so `200-400m` recall (`65.00%`) reflects detections mainly within `200-250m` (`66.10%` DR, `9/10` tracks).
-- **Next improvements:** Hard-negative mining on roadside structures, temporal persistence gating (`N-of-M` frames across video) to suppress isolated static FPs without lowering recall, and tiled/`1920px` inference or high-altitude training clips targeting `250-400m`.
+- **Next improvements:** Hard-negative mining on roadside structures, and tiled/`1920px` inference or high-altitude training clips targeting `250-400m`.
 
 ## Reproduce & Verify
 
-Source videos are hosted on [Hugging Face Datasets](https://huggingface.co/datasets/hannusia123123/aerial-vehicle-detection-videos) (`configs/data.yaml`).
+Source videos are hosted on [Hugging Face Datasets](https://huggingface.co/datasets/hannusia123123/aerial-vehicle-detection-videos).
 
 ```powershell
 pip install -e .[dev]
@@ -85,3 +85,7 @@ python scripts/05b_render_demo_video.py
 ```
 
 Key artifacts: [weights/best.pt](weights/best.pt).
+
+## Development Notes
+
+Built with **Antigravity** (AI coding assistant) for pipeline scaffolding, `pytest` boilerplate, evaluation plotting, and code/documentation review; dataset curation, manual CVAT QA, Colab training runs, and final result verification were performed directly.
