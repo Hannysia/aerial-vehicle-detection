@@ -1,0 +1,44 @@
+eval_manifest: data/manifests/eval.json
+labels_clean_dir: data/labels_clean/eval
+weights_path: weights/best.pt
+calibration_path: outputs/reports/val_calibration.json
+max_params: 500000
+
+imgsz: 1280
+nms_iou: 0.45
+max_det: 300
+device: auto
+map_conf_floor: 0.01
+
+pinhole:
+  ref_width_m: 1.8
+  fov_deg: 78.0
+  min_size_px: 1.0
+  size_mode: width
+
+metrics:
+  iou_match: 0.50
+  clip_duration_sec: 30.0
+  distance_bands:
+    - name: "0-200m"
+      min_m: 0.0
+      max_m: 200.0
+    - name: "200-400m"
+      min_m: 200.0
+      max_m: 400.0
+  profile_bins_m:
+    - [0.0, 50.0]
+    - [50.0, 100.0]
+    - [100.0, 150.0]
+    - [150.0, 200.0]
+    - [200.0, 250.0]
+    - [250.0, 300.0]
+    - [300.0, 400.0]
+
+outputs:
+  report_json: outputs/reports/eval_metrics.json
+  profile_plot: outputs/reports/eval_distance_profile.png
+  frames_dir: outputs/eval_frames
+  video_path: outputs/eval_video/eval_detections.mp4
+  video_fps: 2.0
+  num_sample_frames: 6
