@@ -14,6 +14,7 @@ dependencies = [
     "pyyaml",
     "numpy",
     "huggingface-hub>=0.20.0",
+    "imageio-ffmpeg",
 ]
 
 [project.optional-dependencies]
