@@ -1,5 +1,6 @@
 eval_manifest: data/manifests/eval.json
 labels_clean_dir: data/labels_clean/eval
+tracks_path: data/labels_clean/eval_tracks.json
 weights_path: weights/best.pt
 calibration_path: outputs/reports/val_calibration.json
 max_params: 500000

@@ -7,11 +7,14 @@ import avd.eval.evaluate as eval_mod
 from avd.eval.distance import parse_distance_bands
 from avd.eval.evaluate import run_evaluation
 from avd.eval.metrics import FrameEvalSample, evaluate_eval_predictions
+import avd.eval.visualize as vis_mod
 from avd.eval.visualize import (
     HEADER_HEIGHT_PX,
+    compress_video_under_limit,
     plot_distance_profile,
     render_eval_frame,
     render_eval_video,
+    render_split_view_video_file,
     select_sample_frame_indices,
 )
 from avd.labeling.auto_label import Detection
@@ -115,3 +118,50 @@ def test_run_evaluation_creates_report_and_deliverables(tmp_path: Path, monkeypa
     assert Path(report["artifacts"]["profile_plot"]).is_file()
     assert len(report["artifacts"]["sample_frames"]) == 2
     assert Path(report["artifacts"]["video_path"]).is_file()
+
+
+
+
+def test_render_split_view_video_file_creates_dual_panel_video(tmp_path: Path) -> None:
+    src_video = tmp_path / "src.mp4"
+    writer = cv2.VideoWriter(str(src_video), cv2.VideoWriter_fourcc(*"mp4v"), 30.0, (160, 240))
+    for _ in range(4):
+        writer.write(np.full((240, 160, 3), 70, dtype=np.uint8))
+    writer.release()
+
+    out_video, n_frames, fps = render_split_view_video_file(
+        video_path=src_video,
+        out_path=tmp_path / "split.mp4",
+        predict_fn=lambda _: [
+            Detection(20.0, 20.0, 40.0, 40.0, 0.85, "vehicle"),
+            Detection(75.0, 50.0, 76.0, 52.0, 0.45, "vehicle"),
+        ],
+        crop_xyxy=(50, 30, 110, 130),
+        panel_size=(120, 180),
+    )
+    assert n_frames == 4
+    assert fps == 30.0
+    assert out_video.is_file() and out_video.stat().st_size > 0
+    cap = cv2.VideoCapture(str(out_video))
+    assert int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) == 4
+    assert int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) == 242
+    assert int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) == 180 + HEADER_HEIGHT_PX
+    cap.release()
+
+
+def test_compress_video_under_limit_shrinks_via_opencv_fallback(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(vis_mod, "_find_ffmpeg", lambda: None)
+    src = tmp_path / "heavy.mp4"
+    rng = np.random.default_rng(0)
+    writer = cv2.VideoWriter(str(src), cv2.VideoWriter_fourcc(*"mp4v"), 30.0, (320, 240))
+    for _ in range(60):
+        writer.write(rng.integers(0, 255, (240, 320, 3), dtype=np.uint8))
+    writer.release()
+
+    orig_bytes = src.stat().st_size
+    budget_mb = (orig_bytes * 0.65) / (1024.0 * 1024.0)
+    out_path, out_frames, out_fps = compress_video_under_limit(src, max_size_mb=budget_mb, force_h264=False)
+    assert out_path == src
+    assert 0 < out_path.stat().st_size <= int(orig_bytes * 0.65)
+    assert out_frames < 60
+    assert out_fps < 30.0

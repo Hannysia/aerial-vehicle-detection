@@ -13,9 +13,10 @@ class FrameEvalSample:
     img_h: int
     gt_boxes: list[tuple[float, float, float, float]]
     predictions: list[Detection]
+    gt_track_ids: list[int] | None = None
 
 
-def _match_frame_detections(
+def match_frame_detections(
     gt_boxes: Sequence[tuple[float, float, float, float]],
     sorted_preds: Sequence[Detection],
     iou_threshold: float,
@@ -86,6 +87,24 @@ def _infer_clip_duration_sec(ordered_samples: Sequence[FrameEvalSample]) -> floa
     return float((ordered_samples[-1].timestamp_sec - ordered_samples[0].timestamp_sec) + step_sec)
 
 
+def _compute_track_ttfd_stats(
+    track_first_gt: dict[int, float],
+    track_first_tp: dict[int, float],
+) -> dict[str, Any]:
+    delays = [
+        max(0.0, track_first_tp[tid] - track_first_gt[tid])
+        for tid in track_first_tp
+        if tid in track_first_gt
+    ]
+    return {
+        "tracks_total": len(track_first_gt),
+        "tracks_detected": len(delays),
+        "mean_s": (sum(delays) / len(delays)) if delays else None,
+        "median_s": float(median(delays)) if delays else None,
+        "max_s": max(delays) if delays else None,
+    }
+
+
 def _finalize_bucket(
     name: str,
     min_m: float | None,
@@ -94,16 +113,31 @@ def _finalize_bucket(
     fp: int,
     fn: int,
     duration_min: float,
+    num_frames: int,
     first_gt_time: float | None,
     first_tp_time: float | None,
     ap50: float,
+    track_stats: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     gt_count = tp + fn
     pred_count = tp + fp
     precision = tp / pred_count if pred_count > 0 else 0.0
     detection_rate = tp / gt_count if gt_count > 0 else 0.0
     f1 = (2.0 * precision * detection_rate / (precision + detection_rate)) if (precision + detection_rate) > 0 else 0.0
-    ttfd = (first_tp_time - first_gt_time) if (first_gt_time is not None and first_tp_time is not None) else None
+    if track_stats is not None:
+        ttfd_val = track_stats["mean_s"]
+        ttfd_median = track_stats["median_s"]
+        ttfd_max = track_stats["max_s"]
+        tracks_total = int(track_stats["tracks_total"])
+        tracks_detected = int(track_stats["tracks_detected"])
+        ttfd_mode = "per_track_mean"
+    else:
+        ttfd_val = (first_tp_time - first_gt_time) if (first_gt_time is not None and first_tp_time is not None) else None
+        ttfd_median = None
+        ttfd_max = None
+        tracks_total = None
+        tracks_detected = None
+        ttfd_mode = "band_first_detection"
     return {
         "band": name,
         "min_m": min_m,
@@ -117,9 +151,15 @@ def _finalize_bucket(
         "precision": round(precision, 4),
         "f1": round(f1, 4),
         "false_alarms_per_min": round(fp / duration_min, 4),
+        "false_alarms_per_60_frames": round(fp * 60.0 / num_frames, 4),
         "first_gt_time_s": round(first_gt_time, 4) if first_gt_time is not None else None,
         "first_tp_time_s": round(first_tp_time, 4) if first_tp_time is not None else None,
-        "time_to_first_detection_s": round(ttfd, 4) if ttfd is not None else None,
+        "time_to_first_detection_s": round(ttfd_val, 4) if ttfd_val is not None else None,
+        "ttfd_median_s": round(ttfd_median, 4) if ttfd_median is not None else None,
+        "ttfd_max_s": round(ttfd_max, 4) if ttfd_max is not None else None,
+        "tracks_total": tracks_total,
+        "tracks_detected": tracks_detected,
+        "ttfd_mode": ttfd_mode,
         "map50": round(ap50, 4),
     }
 
@@ -144,11 +184,16 @@ def evaluate_samples_by_bands(
         raise ValueError(f"clip_duration_sec must be positive, got {duration_sec}")
     duration_min = duration_sec / 60.0
 
+    has_tracks = any(s.gt_track_ids is not None for s in ordered)
     band_names = [b.name for b in bands]
     counts: dict[str, dict[str, int]] = {name: {"tp": 0, "fp": 0, "fn": 0} for name in band_names}
     overall_counts = {"tp": 0, "fp": 0, "fn": 0}
     first_gt: dict[str, float | None] = {name: None for name in band_names}
     first_tp: dict[str, float | None] = {name: None for name in band_names}
+    track_first_gt: dict[str, dict[int, float]] = {name: {} for name in band_names}
+    track_first_tp: dict[str, dict[int, float]] = {name: {} for name in band_names}
+    overall_track_first_gt: dict[int, float] = {}
+    overall_track_first_tp: dict[int, float] = {}
     overall_first_gt: float | None = None
     overall_first_tp: float | None = None
     ap_records: dict[str, list[tuple[float, int]]] = {name: [] for name in band_names}
@@ -156,6 +201,10 @@ def evaluate_samples_by_bands(
     overall_gt_total = 0
 
     for sample in ordered:
+        if sample.gt_track_ids is not None and len(sample.gt_track_ids) != len(sample.gt_boxes):
+            raise ValueError(
+                f"Track IDs count ({len(sample.gt_track_ids)}) does not match GT boxes ({len(sample.gt_boxes)}) in {sample.frame_id}"
+            )
         gt_bands = [
             assign_distance_band(
                 estimate_distance_m(
@@ -174,16 +223,21 @@ def evaluate_samples_by_bands(
         overall_gt_total += len(sample.gt_boxes)
         if sample.gt_boxes and overall_first_gt is None:
             overall_first_gt = sample.timestamp_sec
-        for bname in gt_bands:
+        for gt_idx, bname in enumerate(gt_bands):
             if bname is not None and first_gt[bname] is None:
                 first_gt[bname] = sample.timestamp_sec
+            if sample.gt_track_ids is not None:
+                tid = int(sample.gt_track_ids[gt_idx])
+                overall_track_first_gt.setdefault(tid, sample.timestamp_sec)
+                if bname is not None:
+                    track_first_gt[bname].setdefault(tid, sample.timestamp_sec)
 
         preds_conf = sorted(
             (d for d in sample.predictions if d.score >= conf_threshold),
             key=lambda d: d.score,
             reverse=True,
         )
-        matched_pairs, unmatched_preds, unmatched_gt = _match_frame_detections(
+        matched_pairs, unmatched_preds, unmatched_gt = match_frame_detections(
             sample.gt_boxes,
             preds_conf,
             iou_threshold=iou_threshold,
@@ -200,6 +254,11 @@ def evaluate_samples_by_bands(
                 counts[bname]["tp"] += 1
                 if first_tp[bname] is None:
                     first_tp[bname] = sample.timestamp_sec
+            if sample.gt_track_ids is not None:
+                tid = int(sample.gt_track_ids[gt_idx])
+                overall_track_first_tp.setdefault(tid, sample.timestamp_sec)
+                if bname is not None:
+                    track_first_tp[bname].setdefault(tid, sample.timestamp_sec)
         for gt_idx in unmatched_gt:
             bname = gt_bands[gt_idx]
             if bname is not None:
@@ -224,7 +283,7 @@ def evaluate_samples_by_bands(
             key=lambda d: d.score,
             reverse=True,
         )
-        map_matched, map_unmatched, _ = _match_frame_detections(
+        map_matched, map_unmatched, _ = match_frame_detections(
             sample.gt_boxes,
             preds_map,
             iou_threshold=iou_threshold,
@@ -252,11 +311,17 @@ def evaluate_samples_by_bands(
             if bname is not None:
                 ap_records[bname].append((sc, 0))
 
+    num_frames = len(ordered)
     band_results: list[dict[str, Any]] = []
     for band in bands:
         c = counts[band.name]
         gt_total = c["tp"] + c["fn"]
         ap50 = _compute_ap50(ap_records[band.name], total_gt=gt_total)
+        b_track_stats = (
+            _compute_track_ttfd_stats(track_first_gt[band.name], track_first_tp[band.name])
+            if has_tracks
+            else None
+        )
         band_results.append(
             _finalize_bucket(
                 name=band.name,
@@ -266,13 +331,20 @@ def evaluate_samples_by_bands(
                 fp=c["fp"],
                 fn=c["fn"],
                 duration_min=duration_min,
+                num_frames=num_frames,
                 first_gt_time=first_gt[band.name],
                 first_tp_time=first_tp[band.name],
                 ap50=ap50,
+                track_stats=b_track_stats,
             )
         )
 
     overall_ap50 = _compute_ap50(overall_ap_records, total_gt=overall_gt_total)
+    overall_track_stats = (
+        _compute_track_ttfd_stats(overall_track_first_gt, overall_track_first_tp)
+        if has_tracks
+        else None
+    )
     overall = _finalize_bucket(
         name="overall",
         min_m=None,
@@ -281,9 +353,11 @@ def evaluate_samples_by_bands(
         fp=overall_counts["fp"],
         fn=overall_counts["fn"],
         duration_min=duration_min,
+        num_frames=num_frames,
         first_gt_time=overall_first_gt,
         first_tp_time=overall_first_tp,
         ap50=overall_ap50,
+        track_stats=overall_track_stats,
     )
     return {
         "conf_threshold": float(conf_threshold),

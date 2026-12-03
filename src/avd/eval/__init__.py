@@ -6,10 +6,18 @@ from avd.eval.distance import (
     focal_length_px,
     parse_distance_bands,
 )
+from avd.eval.evaluate import run_evaluation
 from avd.eval.metrics import (
     FrameEvalSample,
     evaluate_eval_predictions,
     evaluate_samples_by_bands,
+    match_frame_detections,
+)
+from avd.eval.visualize import (
+    plot_distance_profile,
+    render_eval_frame,
+    render_eval_video,
+    select_sample_frame_indices,
 )
 
 __all__ = [
@@ -21,5 +29,11 @@ __all__ = [
     "evaluate_eval_predictions",
     "evaluate_samples_by_bands",
     "focal_length_px",
+    "match_frame_detections",
     "parse_distance_bands",
+    "plot_distance_profile",
+    "render_eval_frame",
+    "render_eval_video",
+    "run_evaluation",
+    "select_sample_frame_indices",
 ]

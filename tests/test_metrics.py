@@ -116,3 +116,63 @@ def test_ttfd_delay_and_map50_and_profile_bins() -> None:
     assert res["profile_50m"][0]["gt_count"] == 2
     assert res["profile_50m"][1]["gt_count"] == 0
     assert res["profile_50m"][2]["gt_count"] == 2
+
+
+
+
+def test_per_track_ttfd_computes_mean_delay_per_vehicle() -> None:
+    bands = parse_distance_bands(
+        [
+            {"name": "0-200m", "min_m": 0.0, "max_m": 200.0},
+            {"name": "200-400m", "min_m": 200.0, "max_m": 400.0},
+        ]
+    )
+    samples = [
+        FrameEvalSample(
+            frame_id="f0",
+            timestamp_sec=0.0,
+            img_w=1080,
+            img_h=1920,
+            gt_boxes=[(100.0, 100.0, 120.0, 120.0), (400.0, 400.0, 409.0, 415.0)],
+            gt_track_ids=[1, 3],
+            predictions=[Detection(100.0, 100.0, 120.0, 120.0, 0.90, "vehicle")],
+        ),
+        FrameEvalSample(
+            frame_id="f1",
+            timestamp_sec=0.5,
+            img_w=1080,
+            img_h=1920,
+            gt_boxes=[(200.0, 200.0, 220.0, 220.0), (400.0, 400.0, 409.0, 415.0)],
+            gt_track_ids=[2, 3],
+            predictions=[],
+        ),
+        FrameEvalSample(
+            frame_id="f2",
+            timestamp_sec=1.0,
+            img_w=1080,
+            img_h=1920,
+            gt_boxes=[(400.0, 400.0, 409.0, 415.0), (500.0, 500.0, 509.0, 515.0)],
+            gt_track_ids=[3, 4],
+            predictions=[Detection(400.0, 400.0, 409.0, 415.0, 0.80, "vehicle")],
+        ),
+        FrameEvalSample(
+            frame_id="f3",
+            timestamp_sec=1.5,
+            img_w=1080,
+            img_h=1920,
+            gt_boxes=[(200.0, 200.0, 220.0, 220.0)],
+            gt_track_ids=[2],
+            predictions=[Detection(200.0, 200.0, 220.0, 220.0, 0.85, "vehicle")],
+        ),
+    ]
+    res = evaluate_samples_by_bands(samples, bands=bands, conf_threshold=0.20, clip_duration_sec=30.0)
+    near, far = res["bands"]
+    assert near["ttfd_mode"] == "per_track_mean"
+    assert near["tracks_total"] == 2
+    assert near["tracks_detected"] == 2
+    assert near["time_to_first_detection_s"] == 0.5
+    assert near["ttfd_max_s"] == 1.0
+
+    assert far["tracks_total"] == 2
+    assert far["tracks_detected"] == 1
+    assert far["time_to_first_detection_s"] == 1.0
