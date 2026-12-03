@@ -66,7 +66,7 @@ Greedy 1-to-1 `IoU` matching (`Unchanged >= 0.98`, `Fixed 0.30..0.98`); `Removed
   1. **Roadside roof false positives (`FA/min = 1160.0`):** `val` (`train_c`) is a top-down parking lot, whereas `eval` is an angled highway shot with many white roadside roofs/sheds that mimic rectangular vehicles for a single-class `418k` model.
   2. **Close-range clutter & split boxes (`0-50m`, `Precision = 25.43%`):** removing `P5` causes occasional duplicate boxes on large trucks near the bottom edge, while wide roadside roofs also map into `< 50m` under pixel-width distance estimation.
   3. **Limit past `250m`:** `eval` contains only `1` labeled vehicle beyond `250m` (vs `49` tiny horizon FPs in `250-400m`), so `200-400m` recall (`65.00%`) reflects detections mainly within `200-250m` (`66.10%` DR, `9/10` tracks).
-- **Next improvements:** Hard-negative mining on roadside structures, and tiled/`1920px` inference or high-altitude training clips targeting `250-400m`.
+- **Next improvements:** Hard-negative mining on roadside structures.
 
 ## Reproduce & Verify
 
@@ -88,4 +88,4 @@ Key artifacts: [weights/best.pt](weights/best.pt).
 
 ## Development Notes
 
-Built with **Antigravity** (AI coding assistant) for pipeline scaffolding, `pytest` boilerplate, evaluation plotting, and code/documentation review; dataset curation, manual CVAT QA, Colab training runs, and final result verification were performed directly.
+Built with **Antigravity** (AI coding assistant) for pipeline scaffolding, `pytest` boilerplate, evaluation plotting, and code/documentation review; dataset curation, manual CVAT QA, Colab training runs, and final result verification were performed by me.
