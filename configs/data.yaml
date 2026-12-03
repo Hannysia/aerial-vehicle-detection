@@ -1,3 +1,5 @@
+hf_repo_id: hannusia123123/aerial-vehicle-detection-videos
+videos_dir: data/videos
 frames_dir: data/frames
 manifests_dir: data/manifests
 jpeg_quality: 95
