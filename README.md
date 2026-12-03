@@ -10,7 +10,7 @@ Single-class (`vehicle`) onboard detector under `500,000` parameters (`418,155` 
 
 </div>
 
-- **Split-view 30s demo (`30.0s`, `29.61 MB`):** [Watch demo (`outputs/eval_video/eval_detections.mp4`)](outputs/eval_video/eval_detections.mp4) — full `1080x1920` scene on the left (`Cyan <200m`, `Magenta >=200m`) paired with a `1.8x` far-corridor zoom on the right showing distance and confidence tags.
+- **Split-view 30s demo:** full `1080x1920` scene on the left (`Cyan <200m`, `Magenta >=200m`) paired with a `1.8x` far-corridor zoom on the right showing distance and confidence tags.
 
 ## Results
 
